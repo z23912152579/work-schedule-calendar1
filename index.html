@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="排班日历">
+  <link rel="apple-touch-icon" href="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f4c5.svg">
+  <title>2026年排班日历</title>
+  <!-- Tailwind CSS v3 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome -->
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+  <!-- 统一的 Tailwind 配置 -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#3b82f6',
+            secondary: '#1e40af',
+            light: '#f3f4f6',
+            dark: '#1f2937',
+            holiday: '#ef4444',
+            weekend: '#f9fafb',
+            empty: '#f3f4f6',
+            day: '#93c5fd',
+            night: '#1e40af'
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style type="text/tailwindcss">
+    @layer utilities {
+      .content-auto {
+        content-visibility: auto;
+      }
+      .calendar-grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+      }
+      .day-cell {
+        min-height: 100px;
+      }
+      .day-empty {
+        background-color: theme('colors.empty');
+      }
+      .day-day {
+        background-color: theme('colors.day');
+      }
+      .day-night {
+        background-color: theme('colors.night');
+        color: white;
+      }
+      .day-holiday {
+        border: 2px solid theme('colors.holiday');
+      }
+      .day-weekend {
+        background-color: theme('colors.weekend');
+      }
+      .tooltip {
+        position: relative;
+        display: inline-block;
+      }
+      .tooltip .tooltip-text {
+        visibility: hidden;
+        width: 200px;
+        background-color: #333;
+        color: #fff;
+        text-align: center;
+        border-radius: 6px;
+        padding: 5px;
+        position: absolute;
+        z-index: 1;
+        bottom: 125%;
+        left: 50%;
+        margin-left: -100px;
+        opacity: 0;
+        transition: opacity 0.3s;
+      }
+      .tooltip:hover .tooltip-text,
+      .tooltip:active .tooltip-text {
+        visibility: visible;
+        opacity: 1;
+      }
+      
+      /* 移动端特定样式 */
+      @media (max-width: 640px) {
+        .mobile-day-height {
+          height: 48px;
+          min-height: 48px;
+        }
+        .mobile-text-xs {
+          font-size: 10px;
+        }
+        .mobile-text-sm {
+          font-size: 12px;
+        }
+        .mobile-text-base {
+          font-size: 14px;
+        }
+        .mobile-p-1 {
+          padding: 0.25rem;
+        }
+        .mobile-calendar-container {
+          overflow-x: auto;
+          scroll-snap-type: x mandatory;
+          -webkit-overflow-scrolling: touch;
+        }
+        .mobile-calendar-month {
+          scroll-snap-align: start;
+          min-width: 100%;
+        }
+        .mobile-filter-row {
+          flex-direction: column;
+          gap: 0.5rem;
+        }
+        .mobile-filter-row > div {
+          width: 100%;
+        }
+        .mobile-header {
+          flex-direction: column;
+          gap: 1rem;
+          align-items: stretch;
+        }
+        .mobile-header > div {
+          width: 100%;
+          justify-content: center;
+        }
+        .mobile-btn {
+          padding: 0.5rem;
+          font-size: 0.875rem;
+        }
+        .mobile-h1 {
+          font-size: 1.75rem;
+        }
+        .mobile-h2 {
+          font-size: 1.5rem;
+        }
+        .mobile-stat-grid {
+          grid-template-columns: 1fr;
+          gap: 1rem;
+        }
+        .mobile-stat-item {
+          padding: 0.5rem;
+        }
+      }
+    }
+  </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+  <div class="container mx-auto px-4 py-8">
+    <header class="mb-8 text-center">
+      <h1 class="text-4xl font-bold text-gray-800 mb-2 mobile-h1">2026年排班日历</h1>
+      <p class="text-gray-600">一目了然查看每日班次、农历、节气和节假日</p>
+      <div id="install-prompt" class="hidden mt-4 p-3 bg-blue-100 text-blue-800 rounded-lg text-sm">
+        <button id="install-btn" class="bg-blue-500 text-white px-3 py-1 rounded-md mr-2">添加到主屏幕</button>
+        <span>将此应用添加到主屏幕，随时查看排班</span>
+        <button id="close-prompt" class="float-right text-blue-800">&times;</button>
+      </div>
+    </header>
+
+    <div class="bg-white rounded-lg shadow-lg p-6 mb-8">
+      <div class="flex justify-between items-center mb-6 mobile-header">
+        <div class="flex items-center space-x-4">
+          <button id="prev-year" class="bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-full w-10 h-10 flex items-center justify-center">
+            <i class="fa fa-chevron-left"></i>
+          </button>
+          <h2 id="current-year" class="text-2xl font-bold text-gray-800 mobile-h2">2026</h2>
+          <button id="next-year" class="bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-full w-10 h-10 flex items-center justify-center">
+            <i class="fa fa-chevron-right"></i>
+          </button>
+        </div>
+        <div class="flex space-x-4">
+          <button id="today-btn" class="bg-primary hover:bg-blue-600 text-white px-4 py-2 rounded-lg mobile-btn">
+            今天
+          </button>
+          <button id="export-btn" class="bg-secondary hover:bg-blue-800 text-white px-4 py-2 rounded-lg mobile-btn">
+            <i class="fa fa-download mr-2"></i>导出
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-4 md:grid-cols-6 lg:grid-cols-12 gap-4 mb-6">
+        <div class="col-span-4 md:col-span-6 lg:col-span-12">
+          <div class="flex flex-wrap gap-4 justify-center">
+            <div class="flex items-center">
+              <div class="w-4 h-4 bg-empty rounded mr-2"></div>
+              <span>空班</span>
+            </div>
+            <div class="flex items-center">
+              <div class="w-4 h-4 bg-day rounded mr-2"></div>
+              <span>白班</span>
+            </div>
+            <div class="flex items-center">
+              <div class="w-4 h-4 bg-night rounded mr-2"></div>
+              <span>夜班</span>
+            </div>
+            <div class="flex items-center">
+              <div class="w-4 h-4 border-2 border-holiday rounded mr-2"></div>
+              <span>节假日</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-4 mb-6 mobile-filter-row">
+        <div class="flex-1">
+          <label for="filter-shift" class="block text-sm font-medium text-gray-700 mb-1">按班次筛选:</label>
+          <select id="filter-shift" class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary">
+            <option value="all">全部班次</option>
+            <option value="empty">仅空班</option>
+            <option value="day">仅白班</option>
+            <option value="night">仅夜班</option>
+          </select>
+        </div>
+        <div class="flex-1">
+          <label for="filter-holiday" class="block text-sm font-medium text-gray-700 mb-1">节假日筛选:</label>
+          <select id="filter-holiday" class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary">
+            <option value="all">全部日期</option>
+            <option value="holiday">仅节假日</option>
+            <option value="workday">仅工作日</option>
+          </select>
+        </div>
+        <div class="flex-1">
+          <label for="filter-month" class="block text-sm font-medium text-gray-700 mb-1">月份筛选:</label>
+          <select id="filter-month" class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary">
+            <option value="all">全年</option>
+            <option value="1">1月</option>
+            <option value="2">2月</option>
+            <option value="3">3月</option>
+            <option value="4">4月</option>
+            <option value="5">5月</option>
+            <option value="6">6月</option>
+            <option value="7">7月</option>
+            <option value="8">8月</option>
+            <option value="9">9月</option>
+            <option value="10">10月</option>
+            <option value="11">11月</option>
+            <option value="12">12月</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="calendar" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6 mobile-calendar-container">
+        <!-- 日历将通过JavaScript动态生成 -->
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow-lg p-6">
+      <h3 class="text-xl font-bold text-gray-800 mb-4">班次统计</h3>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div>
+          <canvas id="shift-chart" height="250"></canvas>
+        </div>
+        <div>
+          <div class="grid grid-cols-1 gap-4">
+            <div class="bg-gray-50 p-4 rounded-lg">
+              <h4 class="font-medium text-gray-700 mb-2">全年班次统计</h4>
+              <div class="grid grid-cols-3 gap-4 mobile-stat-grid">
+                <div class="text-center mobile-stat-item">
+                  <div class="text-2xl font-bold text-gray-800" id="total-empty">0</div>
+                  <div class="text-sm text-gray-600 mobile-text-sm">空班</div>
+                </div>
+                <div class="text-center mobile-stat-item">
+                  <div class="text-2xl font-bold text-gray-800" id="total-day">0</div>
+                  <div class="text-sm text-gray-600 mobile-text-sm">白班</div>
+                </div>
+                <div class="text-center mobile-stat-item">
+                  <div class="text-2xl font-bold text-gray-800" id="total-night">0</div>
+                  <div class="text-sm text-gray-600 mobile-text-sm">夜班</div>
+                </div>
+              </div>
+            </div>
+            <div class="bg-gray-50 p-4 rounded-lg">
+              <h4 class="font-medium text-gray-700 mb-2">节假日统计</h4>
+              <div class="grid grid-cols-2 gap-4 mobile-stat-grid">
+                <div class="text-center mobile-stat-item">
+                  <div class="text-2xl font-bold text-gray-800" id="total-holiday">0</div>
+                  <div class="text-sm text-gray-600 mobile-text-sm">节假日天数</div>
+                </div>
+                <div class="text-center mobile-stat-item">
+                  <div class="text-2xl font-bold text-gray-800" id="holiday-empty">0</div>
+                  <div class="text-sm text-gray-600 mobile-text-sm">节假日空班</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导出选项模态框 -->
+  <div id="export-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+    <div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-md">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="text-xl font-bold text-gray-800">导出日历</h3>
+        <button id="close-modal" class="text-gray-500 hover:text-gray-700">
+          <i class="fa fa-times"></i>
+        </button>
+      </div>
+      <div class="mb-4">
+        <label class="block text-sm font-medium text-gray-700 mb-1">导出格式:</label>
+        <div class="flex space-x-4">
+          <label class="flex items-center">
+            <input type="radio" name="export-format" value="pdf" checked class="mr-2">
+            <span>PDF</span>
+          </label>
+          <label class="flex items-center">
+            <input type="radio" name="export-format" value="image" class="mr-2">
+            <span>图片</span>
+          </label>
+        </div>
+      </div>
+      <div class="mb-4">
+        <label class="block text-sm font-medium text-gray-700 mb-1">导出范围:</label>
+        <div class="flex space-x-4">
+          <label class="flex items-center">
+            <input type="radio" name="export-range" value="all" checked class="mr-2">
+            <span>全年</span>
+          </label>
+          <label class="flex items-center">
+            <input type="radio" name="export-range" value="current" class="mr-2">
+            <span>当前显示</span>
+          </label>
+        </div>
+      </div>
+      <div class="flex justify-end space-x-4">
+        <button id="cancel-export" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-4 py-2 rounded-lg">
+          取消
+        </button>
+        <button id="confirm-export" class="bg-primary hover:bg-blue-600 text-white px-4 py-2 rounded-lg">
+          导出
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 2026年节假日数据
+    const holidays = {
+      '2026-01-01': '元旦',
+      '2026-01-02': '元旦',
+      '2026-01-03': '元旦',
+      '2026-02-15': '春节',
+      '2026-02-16': '春节',
+      '2026-02-17': '春节',
+      '2026-02-18': '春节',
+      '2026-02-19': '春节',
+      '2026-02-20': '春节',
+      '2026-02-21': '春节',
+      '2026-02-22': '春节',
+      '2026-02-23': '春节',
+      '2026-04-04': '清明节',
+      '2026-04-05': '清明节',
+      '2026-04-06': '清明节',
+      '2026-05-01': '劳动节',
+      '2026-05-02': '劳动节',
+      '2026-05-03': '劳动节',
+      '2026-05-04': '劳动节',
+      '2026-05-05': '劳动节',
+      '2026-06-19': '端午节',
+      '2026-06-20': '端午节',
+      '2026-06-21': '端午节',
+      '2026-09-25': '中秋节',
+      '2026-09-26': '中秋节',
+      '2026-09-27': '中秋节',
+      '2026-10-01': '国庆节',
+      '2026-10-02': '国庆节',
+      '2026-10-03': '国庆节',
+      '2026-10-04': '国庆节',
+      '2026-10-05': '国庆节',
+      '2026-10-06': '国庆节',
+      '2026-10-07': '国庆节'
+    };
+
+    // 2026年节气数据
+    const solarTerms = {
+      '2026-01-05': '小寒',
+      '2026-01-20': '大寒',
+      '2026-02-04': '立春',
+      '2026-02-19': '雨水',
+      '2026-03-05': '惊蛰',
+      '2026-03-20': '春分',
+      '2026-04-05': '清明',
+      '2026-04-20': '谷雨',
+      '2026-05-05': '立夏',
+      '2026-05-21': '小满',
+      '2026-06-05': '芒种',
+      '2026-06-21': '夏至',
+      '2026-07-07': '小暑',
+      '2026-07-23': '大暑',
+      '2026-08-07': '立秋',
+      '2026-08-23': '处暑',
+      '2026-09-07': '白露',
+      '2026-09-23': '秋分',
+      '2026-10-08': '寒露',
+      '2026-10-23': '霜降',
+      '2026-11-07': '立冬',
+      '2026-11-22': '小雪',
+      '2026-12-07': '大雪',
+      '2026-12-22': '冬至'
+    };
+
+    // 农历数据（简化版，仅包含部分重要日期）
+    const lunarCalendar = {
+      '2026-01-01': '十一月十三',
+      '2026-01-02': '十一月十四',
+      '2026-01-03': '十一月十五',
+      '2026-01-04': '十一月十六',
+      '2026-01-05': '十一月十七',
+      '2026-01-06': '十一月十八',
+      '2026-01-07': '十一月十九',
+      '2026-01-08': '十一月二十',
+      '2026-01-09': '十一月廿一',
+      '2026-01-10': '十一月廿二',
+      '2026-01-11': '十一月廿三',
+      '2026-01-12': '十一月廿四',
+      '2026-01-13': '十一月廿五',
+      '2026-01-14': '十一月廿六',
+      '2026-01-15': '十一月廿七',
+      '2026-01-16': '十一月廿八',
+      '2026-01-17': '十一月廿九',
+      '2026-01-18': '十一月三十',
+      '2026-01-19': '腊月初一',
+      '2026-01-20': '腊月初二',
+      '2026-01-21': '腊月初三',
+      '2026-01-22': '腊月初四',
+      '2026-01-23': '腊月初五',
+      '2026-01-24': '腊月初六',
+      '2026-01-25': '腊月初七',
+      '2026-01-26': '腊月初八',
+      '2026-01-27': '腊月初九',
+      '2026-01-28': '腊月初十',
+      '2026-01-29': '腊月十一',
+      '2026-01-30': '腊月十二',
+      '2026-01-31': '腊月十三',
+      '2026-02-01': '腊月十四',
+      '2026-02-02': '腊月十五',
+      '2026-02-03': '腊月十六',
+      '2026-02-04': '腊月十七',
+      '2026-02-05': '腊月十八',
+      '2026-02-06': '腊月十九',
+      '2026-02-07': '腊月二十',
+      '2026-02-08': '腊月廿一',
+      '2026-02-09': '腊月廿二',
+      '2026-02-10': '腊月廿三',
+      '2026-02-11': '腊月廿四',
+      '2026-02-12': '腊月廿五',
+      '2026-02-13': '腊月廿六',
+      '2026-02-14': '腊月廿七',
+      '2026-02-15': '腊月廿八',
+      '2026-02-16': '腊月廿九',
+      '2026-02-17': '正月初一',
+      '2026-02-18': '正月初二',
+      '2026-02-19': '正月初三',
+      '2026-02-20': '正月初四',
+      '2026-02-21': '正月初五',
+      '2026-02-22': '正月初六',
+      '2026-02-23': '正月初七',
+      '2026-02-24': '正月初八',
+      '2026-02-25': '正月初九',
+      '2026-02-26': '正月初十',
+      '2026-02-27': '正月十一',
+      '2026-02-28': '正月十二',
+      '2026-02-29': '正月十三',
+      '2026-03-01': '正月十四',
+      '2026-03-02': '正月十五',
+      // 这里应该包含全年的农历数据，但为了简化，只列出部分
+    };
+
+    // 生成完整的农历数据
+    function generateLunarCalendar() {
+      const startDate = new Date(2026, 0, 1);
+      const endDate = new Date(2026, 11, 31);
+      const lunarMonths = ['正月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '冬月', '腊月'];
+      const lunarDays = ['初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十', 
+                         '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十', 
+                         '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十'];
+      
+      // 已知的农历月份信息
+      const lunarMonthInfo = [
+        { start: '2026-01-01', end: '2026-01-18', month: '十一月', firstDay: 13 },
+        { start: '2026-01-19', end: '2026-02-16', month: '腊月', firstDay: 1 },
+        { start: '2026-02-17', end: '2026-03-16', month: '正月', firstDay: 1 },
+        { start: '2026-03-17', end: '2026-04-14', month: '二月', firstDay: 1 },
+        { start: '2026-04-15', end: '2026-05-14', month: '三月', firstDay: 1 },
+        { start: '2026-05-15', end: '2026-06-12', month: '四月', firstDay: 1 },
+        { start: '2026-06-13', end: '2026-07-12', month: '五月', firstDay: 1 },
+        { start: '2026-07-13', end: '2026-08-10', month: '六月', firstDay: 1 },
+        { start: '2026-08-11', end: '2026-09-08', month: '七月', firstDay: 1 },
+        { start: '2026-09-09', end: '2026-10-08', month: '八月', firstDay: 1 },
+        { start: '2026-10-09', end: '2026-11-06', month: '九月', firstDay: 1 },
+        { start: '2026-11-07', end: '2026-12-06', month: '十月', firstDay: 1 },
+        { start: '2026-12-07', end: '2026-12-31', month: '冬月', firstDay: 1 }
+      ];
+      
+      // 填充已知的农历数据
+      for (const month of lunarMonthInfo) {
+        const start = new Date(month.start);
+        const end = new Date(month.end);
+        let day = month.firstDay;
+        
+        for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+          const dateStr = d.toISOString().split('T')[0];
+          lunarCalendar[dateStr] = `${month.month}${lunarDays[day-1]}`;
+          day++;
+        }
+      }
+    }
+
+    // 生成排班数据
+    function generateWorkSchedule() {
+      const schedule = {};
+      const startDate = new Date(2026, 0, 1);
+      const endDate = new Date(2026, 11, 31);
+      
+      // 排班规则：空班→夜班→空班→白班，循环
+      const shiftPattern = ['empty', 'night', 'empty', 'day'];
+      
+      for (let d = new Date(startDate), i = 0; d <= endDate; d.setDate(d.getDate() + 1), i++) {
+        const dateStr = d.toISOString().split('T')[0];
+        schedule[dateStr] = shiftPattern[i % 4];
+      }
+      
+      return schedule;
+    }
+
+    // 生成日历
+    function generateCalendar(year, schedule) {
+      const calendarContainer = document.getElementById('calendar');
+      calendarContainer.innerHTML = '';
+      
+      const monthNames = ['一月', '二月', '三月', '四月', '五月', '六月', 
+                          '七月', '八月', '九月', '十月', '十一月', '十二月'];
+      const weekDays = ['日', '一', '二', '三', '四', '五', '六'];
+      
+      // 统计数据
+      let totalEmpty = 0;
+      let totalDay = 0;
+      let totalNight = 0;
+      let totalHoliday = 0;
+      let holidayEmpty = 0;
+      
+      // 检测是否为移动设备
+      const isMobile = window.innerWidth <= 640;
+      
+      // 生成每个月的日历
+      for (let month = 0; month < 12; month++) {
+        const monthDiv = document.createElement('div');
+        monthDiv.className = `bg-white rounded-lg shadow p-4 ${isMobile ? 'mobile-calendar-month' : ''}`;
+        monthDiv.dataset.month = month + 1;
+        
+        // 月份标题
+        const monthHeader = document.createElement('div');
+        monthHeader.className = 'text-center font-bold text-lg mb-4 pb-2 border-b';
+        monthHeader.textContent = monthNames[month];
+        monthDiv.appendChild(monthHeader);
+        
+        // 星期标题
+        const weekHeader = document.createElement('div');
+        weekHeader.className = 'grid grid-cols-7 gap-1 mb-2';
+        weekDays.forEach(day => {
+          const dayDiv = document.createElement('div');
+          dayDiv.className = 'text-center text-sm font-medium text-gray-600 py-2';
+          dayDiv.textContent = day;
+          weekHeader.appendChild(dayDiv);
+        });
+        monthDiv.appendChild(weekHeader);
+        
+        // 日期网格
+        const daysGrid = document.createElement('div');
+        daysGrid.className = 'grid grid-cols-7 gap-1';
+        
+        // 获取当月第一天是星期几
+        const firstDay = new Date(year, month, 1).getDay();
+        
+        // 添加上个月的占位日期
+        for (let i = 0; i < firstDay; i++) {
+          const emptyDay = document.createElement('div');
+          emptyDay.className = 'h-20 bg-gray-50 rounded';
+          daysGrid.appendChild(emptyDay);
+        }
+        
+        // 获取当月的天数
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        
+        // 添加当月的日期
+        for (let day = 1; day <= daysInMonth; day++) {
+          const date = new Date(year, month, day);
+          const dateStr = date.toISOString().split('T')[0];
+          const dayDiv = document.createElement('div');
+          
+          // 确定班次
+          const shift = schedule[dateStr];
+          if (shift === 'empty') totalEmpty++;
+          if (shift === 'day') totalDay++;
+          if (shift === 'night') totalNight++;
+          
+          // 检查是否为节假日
+          const isHoliday = holidays[dateStr] !== undefined;
+          if (isHoliday) {
+            totalHoliday++;
+            if (shift === 'empty') holidayEmpty++;
+          }
+          
+          // 设置日期单元格的样式
+          dayDiv.className = `h-20 p-2 rounded relative tooltip overflow-hidden ${
+            isMobile ? 'mobile-day-height mobile-p-1' : ''
+          } ${
+            isHoliday ? 'day-holiday' : ''
+          } ${
+            shift === 'empty' ? 'day-empty' : 
+            shift === 'day' ? 'day-day' : 'day-night'
+          }`;
+          
+          // 为移动设备添加触摸反馈
+          if (isMobile) {
+            dayDiv.style.cursor = 'pointer';
+            dayDiv.addEventListener('touchstart', function() {
+              this.style.opacity = '0.7';
+            });
+            dayDiv.addEventListener('touchend', function() {
+              this.style.opacity = '1';
+            });
+          }
+          
+          // 日期数字
+          const dateNum = document.createElement('div');
+          dateNum.className = `text-right font-bold ${isMobile ? 'mobile-text-base' : 'text-lg'}`;
+          dateNum.textContent = day;
+          dayDiv.appendChild(dateNum);
+          
+          // 农历日期 - 移动设备上可能不显示以节省空间
+          if (!isMobile || (isHoliday || solarTerms[dateStr])) {
+            const lunarDate = document.createElement('div');
+            lunarDate.className = `mt-1 ${isMobile ? 'mobile-text-xs' : 'text-xs'}`;
+            lunarDate.textContent = lunarCalendar[dateStr] || '';
+            dayDiv.appendChild(lunarDate);
+          }
+          
+          // 班次标签
+          const shiftLabel = document.createElement('div');
+          shiftLabel.className = `mt-1 font-medium ${isMobile ? 'mobile-text-xs' : 'text-xs'}`;
+          shiftLabel.textContent = shift === 'empty' ? '空班' : 
+                                  shift === 'day' ? '白班' : '夜班';
+          dayDiv.appendChild(shiftLabel);
+          
+          // 节假日或节气标签
+          if (isHoliday) {
+            const holidayLabel = document.createElement('div');
+            holidayLabel.className = 'text-xs text-holiday mt-1';
+            holidayLabel.textContent = holidays[dateStr];
+            dayDiv.appendChild(holidayLabel);
+          } else if (solarTerms[dateStr]) {
+            const solarTermLabel = document.createElement('div');
+            solarTermLabel.className = 'text-xs text-primary mt-1';
+            solarTermLabel.textContent = solarTerms[dateStr];
+            dayDiv.appendChild(solarTermLabel);
+          }
+          
+          // 工具提示
+          const tooltipText = document.createElement('span');
+          tooltipText.className = 'tooltip-text';
+          tooltipText.innerHTML = `
+            <div>${dateStr}</div>
+            <div>${lunarCalendar[dateStr] || ''}</div>
+            <div>${shift === 'empty' ? '空班' : shift === 'day' ? '白班' : '夜班'}</div>
+            ${isHoliday ? `<div class="text-red-400">${holidays[dateStr]}</div>` : ''}
+            ${solarTerms[dateStr] ? `<div class="text-blue-400">${solarTerms[dateStr]}</div>` : ''}
+          `;
+          dayDiv.appendChild(tooltipText);
+          
+          // 如果是今天，添加特殊标记
+          const today = new Date();
+          if (date.getDate() === today.getDate() && 
+              date.getMonth() === today.getMonth() && 
+              date.getFullYear() === today.getFullYear()) {
+            dayDiv.classList.add('ring-2', 'ring-offset-2', 'ring-primary');
+          }
+          
+          daysGrid.appendChild(dayDiv);
+        }
+        
+        monthDiv.appendChild(daysGrid);
+        calendarContainer.appendChild(monthDiv);
+      }
+      
+      // 更新统计数据
+      document.getElementById('total-empty').textContent = totalEmpty;
+      document.getElementById('total-day').textContent = totalDay;
+      document.getElementById('total-night').textContent = totalNight;
+      document.getElementById('total-holiday').textContent = totalHoliday;
+      document.getElementById('holiday-empty').textContent = holidayEmpty;
+      
+      // 更新图表
+      updateChart(totalEmpty, totalDay, totalNight);
+    }
+
+    // 更新图表
+    function updateChart(empty, day, night) {
+      const ctx = document.getElementById('shift-chart').getContext('2d');
+      
+      // 销毁旧图表（如果存在）
+      if (window.shiftChart) {
+        window.shiftChart.destroy();
+      }
+      
+      // 创建新图表
+      window.shiftChart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels: ['空班', '白班', '夜班'],
+          datasets: [{
+            data: [empty, day, night],
+            backgroundColor: [
+              '#f3f4f6',
+              '#93c5fd',
+              '#1e40af'
+            ],
+            borderColor: [
+              '#e5e7eb',
+              '#60a5fa',
+              '#1d4ed8'
+            ],
+            borderWidth: 1
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: {
+              position: 'bottom',
+            },
+            title: {
+              display: true,
+              text: '2026年班次分布'
+            }
+          }
+        }
+      });
+    }
+
+    // 筛选日历
+    function filterCalendar() {
+      const shiftFilter = document.getElementById('filter-shift').value;
+      const holidayFilter = document.getElementById('filter-holiday').value;
+      const monthFilter = document.getElementById('filter-month').value;
+      
+      const months = document.querySelectorAll('#calendar > div');
+      
+      months.forEach((month, index) => {
+        // 月份筛选
+        if (monthFilter !== 'all' && parseInt(monthFilter) !== index + 1) {
+          month.style.display = 'none';
+          return;
+        }
+        
+        // 显示当前月份
+        month.style.display = 'block';
+        
+        // 获取月份中的所有日期单元格
+        const days = month.querySelectorAll('.grid.grid-cols-7.gap-1 > div:not(:nth-child(-n+7))');
+        
+        days.forEach(day => {
+          // 检查是否为有效日期（非空单元格）
+          if (day.classList.contains('bg-gray-50')) {
+            day.style.display = 'block';
+            return;
+          }
+          
+          // 获取日期信息
+          const dateText = day.querySelector('.text-right')?.textContent;
+          if (!dateText) return;
+          
+          const date = new Date(2026, index, parseInt(dateText));
+          const dateStr = date.toISOString().split('T')[0];
+          
+          // 获取班次
+          let shift = '';
+          if (day.classList.contains('day-empty')) shift = 'empty';
+          if (day.classList.contains('day-day')) shift = 'day';
+          if (day.classList.contains('day-night')) shift = 'night';
+          
+          // 检查是否为节假日
+          const isHoliday = holidays[dateStr] !== undefined;
+          
+          // 班次筛选
+          const shiftMatch = shiftFilter === 'all' || shiftFilter === shift;
+          
+          // 节假日筛选
+          const holidayMatch = holidayFilter === 'all' || 
+                             (holidayFilter === 'holiday' && isHoliday) || 
+                             (holidayFilter === 'workday' && !isHoliday);
+          
+          // 应用筛选
+          if (shiftMatch && holidayMatch) {
+            day.style.display = 'block';
+            day.style.opacity = '1';
+          } else {
+            day.style.opacity = '0.3';
+          }
+        });
+      });
+    }
+
+    // 导出日历
+    function exportCalendar() {
+      const format = document.querySelector('input[name="export-format"]:checked').value;
+      const range = document.querySelector('input[name="export-range"]:checked').value;
+      
+      // 显示加载提示
+      alert('正在准备导出，请稍候...');
+      
+      // 模拟导出过程
+      setTimeout(() => {
+        if (format === 'pdf') {
+          alert('PDF导出功能正在开发中，敬请期待！');
+        } else {
+          alert('图片导出功能正在开发中，敬请期待！');
+        }
+        
+        // 关闭模态框
+        document.getElementById('export-modal').classList.add('hidden');
+      }, 1000);
+    }
+
+    // 初始化
+    document.addEventListener('DOMContentLoaded', () => {
+      // 生成完整的农历数据
+      generateLunarCalendar();
+      
+      // 生成排班数据
+      const schedule = generateWorkSchedule();
+      
+      // 生成日历
+      generateCalendar(2026, schedule);
+      
+      // 移动设备特定功能
+      initMobileFeatures();
+      
+      // 检测是否可以安装PWA
+      window.addEventListener('beforeinstallprompt', (e) => {
+        // 阻止Chrome 67及更早版本自动显示安装提示
+        e.preventDefault();
+        // 存储事件以便稍后触发
+        window.deferredPrompt = e;
+        // 更新UI提示用户可以安装PWA
+        const installPrompt = document.getElementById('install-prompt');
+        if (installPrompt) {
+          installPrompt.classList.remove('hidden');
+        }
+      });
+      
+      // 安装PWA按钮点击事件
+      document.getElementById('install-btn').addEventListener('click', async () => {
+        const promptEvent = window.deferredPrompt;
+        if (!promptEvent) {
+          return;
+        }
+        
+        // 显示安装提示
+        promptEvent.prompt();
+        
+        // 等待用户响应
+        const { outcome } = await promptEvent.userChoice;
+        console.log(`用户选择: ${outcome}`);
+        
+        // 清除提示，因为不能再次使用
+        window.deferredPrompt = null;
+        
+        // 隐藏安装提示
+        document.getElementById('install-prompt').classList.add('hidden');
+      });
+      
+      // 关闭安装提示
+      document.getElementById('close-prompt').addEventListener('click', () => {
+        document.getElementById('install-prompt').classList.add('hidden');
+      });
+      
+      // 绑定事件
+      document.getElementById('prev-year').addEventListener('click', () => {
+        alert('只能查看2026年的排班信息');
+      });
+      
+      document.getElementById('next-year').addEventListener('click', () => {
+        alert('只能查看2026年的排班信息');
+      });
+      
+      document.getElementById('today-btn').addEventListener('click', () => {
+        const today = new Date();
+        const month = today.getMonth() + 1;
+        
+        // 设置月份筛选器
+        document.getElementById('filter-month').value = month;
+        
+        // 应用筛选
+        filterCalendar();
+        
+        // 滚动到当前月份
+        const currentMonth = document.querySelectorAll('#calendar > div')[today.getMonth()];
+        if (currentMonth) {
+          currentMonth.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+      
+      document.getElementById('filter-shift').addEventListener('change', filterCalendar);
+      document.getElementById('filter-holiday').addEventListener('change', filterCalendar);
+      document.getElementById('filter-month').addEventListener('change', filterCalendar);
+      
+      // 导出按钮
+      document.getElementById('export-btn').addEventListener('click', () => {
+        document.getElementById('export-modal').classList.remove('hidden');
+      });
+      
+      // 关闭模态框
+      document.getElementById('close-modal').addEventListener('click', () => {
+        document.getElementById('export-modal').classList.add('hidden');
+      });
+      
+      document.getElementById('cancel-export').addEventListener('click', () => {
+        document.getElementById('export-modal').classList.add('hidden');
+      });
+      
+      // 确认导出
+      document.getElementById('confirm-export').addEventListener('click', exportCalendar);
+    });
+    
+    // 移动设备特定功能
+    function initMobileFeatures() {
+      const isMobile = window.innerWidth <= 640;
+      if (!isMobile) return;
+      
+      // 月份筛选器更改时滚动到对应月份
+      document.getElementById('filter-month').addEventListener('change', function() {
+        const month = this.value;
+        if (month === 'all') return;
+        
+        const monthElement = document.querySelector(`[data-month="${month}"]`);
+        if (monthElement) {
+          monthElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+      
+      // 添加触摸滑动支持
+      let touchStartX = 0;
+      let touchEndX = 0;
+      const calendarContainer = document.getElementById('calendar');
+      
+      calendarContainer.addEventListener('touchstart', e => {
+        touchStartX = e.changedTouches[0].screenX;
+      });
+      
+      calendarContainer.addEventListener('touchend', e => {
+        touchEndX = e.changedTouches[0].screenX;
+        handleSwipe();
+      });
+      
+      function handleSwipe() {
+        const swipeThreshold = 50;
+        const currentMonth = parseInt(document.querySelector('.mobile-calendar-month:not([style*="display: none"])')?.dataset.month) || 1;
+        
+        if (touchEndX < touchStartX - swipeThreshold) {
+          // 向左滑动，显示下个月
+          const nextMonth = currentMonth < 12 ? currentMonth + 1 : 1;
+          document.getElementById('filter-month').value = nextMonth;
+          document.getElementById('filter-month').dispatchEvent(new Event('change'));
+        } else if (touchEndX > touchStartX + swipeThreshold) {
+          // 向右滑动，显示上个月
+          const prevMonth = currentMonth > 1 ? currentMonth - 1 : 12;
+          document.getElementById('filter-month').value = prevMonth;
+          document.getElementById('filter-month').dispatchEvent(new Event('change'));
+        }
+      }
+      
+      // 优化移动设备上的图表显示
+      if (window.shiftChart) {
+        window.shiftChart.options.plugins.legend.position = 'bottom';
+        window.shiftChart.options.plugins.title.display = false;
+        window.shiftChart.update();
+      }
+    }
+  </script>
+</body>
+</html><a href="mobile_guide.html" class="inline-flex items-center justify-center bg-primary hover:bg-blue-600 text-white font-medium py-2 px-4 rounded-lg mt-8 mx-auto block w-fit">
+  <i class="fa fa-mobile mr-2"></i> 如何在手机上查看
+</a>
